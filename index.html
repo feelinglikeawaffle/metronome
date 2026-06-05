@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rock-Solid Metronome</title>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #222; color: #fff; }
+        .controls { display: flex; flex-direction: column; gap: 15px; margin-bottom: 20px; width: 250px; }
+        label { display: flex; justify-content: space-between; }
+        button { padding: 10px 20px; font-size: 1.2rem; cursor: pointer; background: #00adb5; border: none; color: white; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+    <h1>Metronome</h1>
+    <div class="controls">
+        <label>BPM: <span id="bpmTxt">120</span>
+            <input type="range" id="bpm" min="40" max="240" value="120">
+        </label>
+        <label>Beats per Measure:
+            <input type="number" id="beats" min="1" max="12" value="4">
+        </label>
+    </div>
+    <button id="playBtn">Start</button>
+
+    <script>
+        let audioCtx = null;
+        let isPlaying = false;
+        let currentBeat = 0;
+        let bpm = 120;
+        let beatsPerMeasure = 4;
+        
+        let lookAhead = 25.0; // How frequently to call scheduling function (in ms)
+        let scheduleAheadTime = 0.1; // How far ahead to schedule audio (in seconds)
+        let nextNoteTime = 0.0; // When the next note is due
+        let timerId = null;
+
+        const bpmInput = document.getElementById('bpm');
+        const beatsInput = document.getElementById('beats');
+        const bpmTxt = document.getElementById('bpmTxt');
+        const playBtn = document.getElementById('playBtn');
+
+        bpmInput.addEventListener('input', () => { bpm = parseInt(bpmInput.value); bpmTxt.textContent = bpm; });
+        beatsInput.addEventListener('input', () => { beatsPerMeasure = parseInt(beatsInput.value) || 4; });
+
+        function nextNote() {
+            const secondsPerBeat = 60.0 / bpm;
+            nextNoteTime += secondsPerBeat; // Advance time by a beat
+            currentBeat = (currentBeat + 1) % beatsPerMeasure;
+        }
+
+        function scheduleNote(beatNumber, time) {
+            // Create an oscillator (synth beep)
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            // Downbeat (beat 0) gets a higher pitch and slightly louder sound
+            if (beatNumber === 0) {
+                osc.frequency.value = 1000; // Strong accent
+                gainNode.gain.setValueAtTime(1.0, time);
+            } else {
+                osc.frequency.value = 600; // Normal beat
+                gainNode.gain.setValueAtTime(0.6, time);
+            }
+
+            // Quick fade out so it clicks rather than drones
+            gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+
+            osc.start(time);
+            osc.stop(time + 0.05);
+        }
+
+        function scheduler() {
+            // While there are notes to play before the next interval, schedule them
+            while (nextNoteTime < audioCtx.currentTime + scheduleAheadTime) {
+                scheduleNote(currentBeat, nextNoteTime);
+                nextNote();
+            }
+            timerId = setTimeout(scheduler, lookAhead);
+        }
+
+        playBtn.addEventListener('click', () => {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+            if (isPlaying) {
+                isPlaying = false;
+                playBtn.textContent = 'Start';
+                clearTimeout(timerId);
+            } else {
+                isPlaying = true;
+                playBtn.textContent = 'Stop';
+                currentBeat = 0;
+                nextNoteTime = audioCtx.currentTime + 0.05;
+                scheduler();
+            }
+        });
+    </script>
+</body>
+</html>
